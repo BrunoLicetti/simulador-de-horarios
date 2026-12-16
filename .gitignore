@@ -1,0 +1,15 @@
+# Entorno virtual de Python
+.venv/
+
+# Archivos temporales de Python y pytest
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Material de referencia: contiene nombres reales de profesores
+referencia/
+
+# Configuración local de Streamlit y del editor
+.streamlit/secrets.toml
+.vscode/
+.idea/
