@@ -52,3 +52,16 @@ def test_preferencias():
         Preferencias(virtualidad="menos", dia_virtual=5)  # sábado no vale
     with pytest.raises(ValueError):
         Preferencias(turnos={"madrugada"})
+
+
+def test_filas_con_grupo():
+    # Misma sección con dos grupos y horarios distintos: son dos filas elegibles
+    g1 = Seccion("501", "Perez", [Bloque(0, 10, 13)], grupo="1")
+    g2 = Seccion("501", "Perez", [Bloque(0, 15, 18)], grupo="2")
+    sin_grupo = Seccion("502", "Rojas", [Bloque(1, 7, 10)])
+    curso = Curso("550000", "CURSO CON GRUPOS", 4.0, 5, [g1, g2, sin_grupo])
+    assert g1.clave != g2.clave
+    assert g2.etiqueta == "501-2" and sin_grupo.etiqueta == "502"
+    assert curso.seccion("501", "2") is g2
+    assert curso.seccion("502") is sin_grupo
+    assert curso.seccion("501") is None  # la 501 siempre lleva grupo

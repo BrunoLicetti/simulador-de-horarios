@@ -70,13 +70,30 @@ class Bloque:
 
 @dataclass
 class Seccion:
-    """Una sección de un curso: profesor y bloques (teoría y práctica juntas)."""
-    codigo: str                # p. ej. "307"
+    """Una fila elegible de un curso: (sección, grupo), con su profesor y bloques.
+
+    Casi siempre el grupo está vacío y la fila se identifica solo por la sección.
+    Algunos cursos repiten la sección con varios grupos (501-1, 501-2...), cada uno con
+    horario distinto: cada grupo es una opción aparte. Se elige UNA fila por curso.
+    Teoría y práctica van en la misma fila.
+    """
+    codigo: str                # sección, p. ej. "307"
     profesor: str              # solo el primer apellido, p. ej. "Perez"
     bloques: list[Bloque] = field(default_factory=list)
+    grupo: str = ""            # columna GR.; "" si está vacía
+
+    @property
+    def clave(self) -> tuple[str, str]:
+        """Identificador único de la fila dentro del curso: (sección, grupo)."""
+        return (self.codigo, self.grupo)
+
+    @property
+    def etiqueta(self) -> str:
+        """Texto para mostrar: "307" o, si hay grupo, "501-2"."""
+        return f"{self.codigo}-{self.grupo}" if self.grupo else self.codigo
 
     def horas(self) -> set[tuple[int, int]]:
-        """Todas las franjas (dia, hora) que ocupa la sección."""
+        """Todas las franjas (dia, hora) que ocupa la fila."""
         resultado = set()
         for b in self.bloques:
             resultado |= b.horas()
@@ -87,7 +104,7 @@ class Seccion:
 
     def __str__(self) -> str:
         bloques = ", ".join(str(b) for b in self.bloques)
-        return f"{self.codigo} ({self.profesor}): {bloques}"
+        return f"{self.etiqueta} ({self.profesor}): {bloques}"
 
 
 @dataclass
@@ -97,12 +114,12 @@ class Curso:
     nombre: str
     creditos: float
     nivel: int
-    secciones: list[Seccion] = field(default_factory=list)
+    secciones: list[Seccion] = field(default_factory=list)  # filas (sección, grupo)
 
-    def seccion(self, codigo_seccion: str) -> Seccion | None:
-        """Busca una sección por su código; None si no existe."""
+    def seccion(self, codigo_seccion: str, grupo: str = "") -> Seccion | None:
+        """Busca una fila por sección y grupo; None si no existe."""
         for s in self.secciones:
-            if s.codigo == codigo_seccion:
+            if s.clave == (codigo_seccion, grupo):
                 return s
         return None
 
