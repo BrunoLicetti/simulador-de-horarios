@@ -1,0 +1,3 @@
+# Para desarrollar en local: dependencias de la app + herramientas de prueba.
+-r requirements.txt
+pytest>=8
