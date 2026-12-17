@@ -1,29 +1,21 @@
-"""Pestaña 4: generar propuestas y mostrarlas (versión provisional de la grilla)."""
+"""Pestaña 4: generar propuestas y mostrarlas con la grilla de colores y el PDF."""
 import pandas as pd
 import streamlit as st
 
-from ..modelos import DIAS, DIAS_LARGOS, HORA_MAX, HORA_MIN, Curso
+from ..modelos import Curso
 from ..motor import generar_propuestas
+from ..pdf import generar_pdf
+from ..render import (CAMPOS, CAMPOS_POR_DEFECTO, MAX_CAMPOS, campos_validos, colores_por_curso,
+                      grilla_html, leyenda_html, matriz)
 
 ICONOS = {"cumple": "✅", "parcial": "⚠️", "sacrifica": "❌"}
 
 
-def _grilla(propuesta, inamovibles) -> pd.DataFrame:
-    """Grilla provisional: filas 7-8 ... 21-22, columnas LUNES ... SÁBADO."""
-    franjas = [f"{h}-{h + 1}" for h in range(HORA_MIN, HORA_MAX)]
-    grilla = pd.DataFrame("", index=franjas, columns=DIAS_LARGOS)
-    for d, h in inamovibles:
-        grilla.iloc[h - HORA_MIN, d] = "▒ ocupado"
-    for codigo, fila in propuesta.filas.items():
-        for d, h in fila.horas():
-            grilla.iloc[h - HORA_MIN, d] = f"{codigo} - {fila.etiqueta}"
-    return grilla
-
-
-def _mostrar_propuesta(n, propuesta, cursos: dict[str, Curso], inamovibles):
+def _mostrar_propuesta(n, propuesta, cursos: dict[str, Curso], inamovibles, campos, colores):
     with st.container(border=True):
-        st.markdown(f"### Propuesta {n} · {propuesta.titulo}")
-        st.metric("Puntaje", f"{propuesta.puntaje:.0f} / 100")
+        c1, c2 = st.columns([4, 1])
+        c1.markdown(f"### Propuesta {n} · {propuesta.titulo}")
+        c2.metric("Puntaje", f"{propuesta.puntaje:.0f} / 100")
         resumen = propuesta.resumen()
         if resumen:
             for estado, pref, detalle in resumen:
@@ -31,13 +23,19 @@ def _mostrar_propuesta(n, propuesta, cursos: dict[str, Curso], inamovibles):
         else:
             st.caption(f"Sin preferencias configuradas: se ordenó por menos huecos "
                        f"({propuesta.evaluacion.huecos} h de huecos).")
-        filas = []
-        for codigo, fila in propuesta.filas.items():
-            filas.append({"Código": codigo, "Curso": cursos[codigo].nombre, "Sección": fila.etiqueta,
-                          "Profesor": fila.profesor, "Horario": ", ".join(str(b) for b in fila.bloques)})
-        st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
-        st.dataframe(_grilla(propuesta, inamovibles), use_container_width=True,
-                     height=36 * (HORA_MAX - HORA_MIN + 1) + 3)
+
+        m = matriz(propuesta.filas, cursos, inamovibles, campos, colores)
+        st.markdown(grilla_html(m), unsafe_allow_html=True)
+        st.markdown(leyenda_html(propuesta.filas, cursos, colores, bool(inamovibles)), unsafe_allow_html=True)
+
+        with st.expander("Ver detalle de secciones"):
+            filas = [{"Código": c, "Curso": cursos[c].nombre, "Sección": f.etiqueta, "Profesor": f.profesor,
+                      "Horario": ", ".join(str(b) for b in f.bloques)} for c, f in propuesta.filas.items()]
+            st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
+
+        st.download_button("📄 Descargar PDF", key=f"pdf_{n}",
+                           data=generar_pdf([(n, propuesta)], cursos, inamovibles, campos, colores),
+                           file_name=f"propuesta_{n}.pdf", mime="application/pdf")
 
 
 def mostrar(cursos: list[Curso], con_error: list[str], prefs):
@@ -71,5 +69,18 @@ def mostrar(cursos: list[Curso], con_error: list[str], prefs):
         return
     st.success(f"Se encontraron **{resultado.total_validas}** combinaciones sin cruces. "
                f"Estas son {len(resultado.propuestas)} propuestas variadas:")
-    for n, propuesta in enumerate(resultado.propuestas, start=1):
-        _mostrar_propuesta(n, propuesta, por_codigo, inamovibles)
+
+    # Opciones de presentación (se aplican a la grilla y al PDF)
+    c1, c2 = st.columns([3, 1])
+    campos = campos_validos(c1.multiselect(
+        f"¿Qué mostrar en cada celda? (máximo {MAX_CAMPOS})", CAMPOS, default=CAMPOS_POR_DEFECTO,
+        max_selections=MAX_CAMPOS, key="campos_etiqueta",
+        help="Si no eliges ninguno se muestra código - sección."))
+    colores = colores_por_curso(list(por_codigo))  # mismo color por curso en todas las propuestas
+    numeradas = list(enumerate(resultado.propuestas, start=1))
+    c2.download_button("📄 Descargar todas (PDF)", type="primary",
+                       data=generar_pdf(numeradas, por_codigo, inamovibles, campos, colores),
+                       file_name="propuestas_horario.pdf", mime="application/pdf")
+
+    for n, propuesta in numeradas:
+        _mostrar_propuesta(n, propuesta, por_codigo, inamovibles, campos, colores)
