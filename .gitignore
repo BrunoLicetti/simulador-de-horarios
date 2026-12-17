@@ -13,3 +13,6 @@ referencia/
 .streamlit/secrets.toml
 .vscode/
 .idea/
+
+# Configuración local de Claude Code
+.claude/
