@@ -1,9 +1,11 @@
-"""Pestaña 4: generar propuestas y mostrarlas con la grilla de colores y el PDF."""
+"""Paso 5: propuestas con la grilla de colores y el PDF."""
 import pandas as pd
 import streamlit as st
 
 from ..modelos import Curso
 from ..motor import generar_propuestas
+from . import estado
+from .estado import datos, guardar, k
 from ..pdf import generar_pdf
 from ..render import (CAMPOS, CAMPOS_POR_DEFECTO, MAX_CAMPOS, campos_validos, colores_por_curso,
                       grilla_html, leyenda_html, matriz)
@@ -31,36 +33,46 @@ def _mostrar_propuesta(n, propuesta, cursos: dict[str, Curso], inamovibles, camp
         with st.expander("Ver detalle de secciones"):
             filas = [{"Código": c, "Curso": cursos[c].nombre, "Sección": f.etiqueta, "Profesor": f.profesor,
                       "Horario": ", ".join(str(b) for b in f.bloques)} for c, f in propuesta.filas.items()]
-            st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(filas), hide_index=True, width="stretch")
 
         st.download_button("📄 Descargar PDF", key=f"pdf_{n}",
                            data=generar_pdf([(n, propuesta)], cursos, inamovibles, campos, colores),
                            file_name=f"propuesta_{n}.pdf", mime="application/pdf")
 
 
-def mostrar(cursos: list[Curso], con_error: list[str], prefs):
-    st.subheader("4. Propuestas")
+def huella(cursos: list[Curso], prefs) -> str:
+    """Resumen de los datos de entrada: si cambia, las propuestas quedan desactualizadas."""
+    return repr((cursos, prefs))
+
+
+def generar():
+    """Ejecuta el motor con los datos guardados (se usa como callback de un botón)."""
+    cursos, _ = estado.cursos_listos()
+    prefs = estado.preferencias(cursos)
+    datos()["resultado"] = (generar_propuestas(cursos, prefs), {c.codigo: c for c in cursos},
+                            set(prefs.inamovibles), huella(cursos, prefs))
+
+
+def mostrar(cursos: list[Curso], con_error: list[str]):
+    st.subheader("5. Propuestas")
     if con_error:
-        st.warning("Estos cursos tienen errores y **no se incluirán** hasta corregirlos (pestaña 1): "
+        st.warning("Estos cursos tienen errores y **no se incluyeron** (corrígelos en el paso 1): "
                    + ", ".join(con_error))
     if not cursos:
-        st.info("Carga al menos un curso sin errores en la pestaña 1.")
+        st.info("Carga al menos un curso sin errores en el paso 1.")
         return
 
-    st.write(f"Se combinarán **{len(cursos)} curso(s)**: " + ", ".join(f"{c.codigo} {c.nombre}" for c in cursos))
-    # "Huella" de los datos de entrada: si cambian, el resultado mostrado queda desactualizado
-    huella = repr((cursos, prefs))
-    if st.button("🚀 Generar propuestas", type="primary"):
-        with st.spinner("Buscando combinaciones…"):
-            st.session_state.resultado = (generar_propuestas(cursos, prefs), {c.codigo: c for c in cursos},
-                                          set(prefs.inamovibles), huella)
-
-    if st.session_state.resultado is None:
+    guardado = datos()["resultado"]
+    if guardado is None or guardado[3] != huella(cursos, estado.preferencias(cursos)):
+        # Nunca mostramos como vigentes propuestas calculadas con otros datos
+        if guardado is not None:
+            st.warning("Cambiaste cursos, horas inamovibles o preferencias. "
+                       "Las propuestas anteriores ya no sirven.", icon="🔄")
+        st.button("🚀 Generar propuestas", type="primary", key="generar_paso5", on_click=generar)
         return
-    resultado, por_codigo, inamovibles, huella_resultado = st.session_state.resultado
-    if huella_resultado != huella:
-        st.warning("Cambiaste cursos, horas inamovibles o preferencias desde la última vez. "
-                   "Pulsa **Generar propuestas** para actualizar.", icon="🔄")
+    resultado, por_codigo, inamovibles, _ = guardado
+
+    st.write(f"Se combinaron **{len(cursos)} curso(s)**: " + ", ".join(f"{c.codigo} {c.nombre}" for c in cursos))
     if resultado.diagnostico is not None:
         st.error("**No hay ninguna combinación sin cruces.** Esto es lo que choca:")
         st.markdown("\n".join(f"- {m}" if not m.startswith("   ") else f"    - {m.strip(' ·')}"
@@ -72,10 +84,11 @@ def mostrar(cursos: list[Curso], con_error: list[str], prefs):
 
     # Opciones de presentación (se aplican a la grilla y al PDF)
     c1, c2 = st.columns([3, 1])
-    campos = campos_validos(c1.multiselect(
-        f"¿Qué mostrar en cada celda? (máximo {MAX_CAMPOS})", CAMPOS, default=CAMPOS_POR_DEFECTO,
-        max_selections=MAX_CAMPOS, key="campos_etiqueta",
-        help="Si no eliges ninguno se muestra código - sección."))
+    c1.multiselect(f"¿Qué mostrar en cada celda? (máximo {MAX_CAMPOS})", CAMPOS,
+                   default=campos_validos(datos()["campos"]), max_selections=MAX_CAMPOS, key=k("campos"),
+                   help="Si no eliges ninguno se muestra código - sección.",
+                   on_change=guardar, args=(datos(), "campos", k("campos")))
+    campos = campos_validos(datos()["campos"])
     colores = colores_por_curso(list(por_codigo))  # mismo color por curso en todas las propuestas
     numeradas = list(enumerate(resultado.propuestas, start=1))
     c2.download_button("📄 Descargar todas (PDF)", type="primary",

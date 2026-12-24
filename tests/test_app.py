@@ -1,0 +1,148 @@
+"""Pruebas de la navegación por pasos con streamlit.testing (AppTest), con datos ficticios.
+
+Comprueban que ir y volver entre pasos no borra datos. Lo que AppTest no puede manejar
+(editar celdas del data_editor, arrastrar la prioridad, subir archivos) se prueba en el navegador.
+"""
+import pytest
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+from src.modelos import Bloque, Curso, Seccion
+from src.tabla import curso_a_tabla
+
+APP = Path(__file__).resolve().parent.parent / "app.py"
+
+CURSO = Curso("1001", "CURSO DE PRUEBA", 3.0, 1, [
+    Seccion("101", "Perez", [Bloque(0, 7, 10)]),
+    Seccion("102", "Rojas", [Bloque(1, 15, 18)]),
+])
+
+
+def _app() -> AppTest:
+    return AppTest.from_file(str(APP), default_timeout=60).run()
+
+
+def _con_curso() -> AppTest:
+    """App con un curso ficticio ya cargado (como si viniera del OCR)."""
+    at = _app()
+    d = at.session_state["datos"]
+    d["cursos"][1] = {"codigo": CURSO.codigo, "nombre": CURSO.nombre, "creditos": 3.0, "nivel": 1,
+                      "tabla_base": curso_a_tabla(CURSO), "version": 0, "avisos": [], "origen": "prueba"}
+    d["siguiente_id"] = 2
+    at.session_state["datos"] = d
+    return at.run()
+
+
+def _boton(at: AppTest, clave: str):
+    return at.button(key=clave)
+
+
+def _paso(at: AppTest) -> int:
+    return at.session_state["datos"]["paso"]
+
+
+def _por_etiqueta(elementos, texto):
+    return next(e for e in elementos if e.label == texto)
+
+
+def test_paso1_no_avanza_sin_cursos():
+    at = _app()
+    assert _paso(at) == 1
+    assert _boton(at, "continuar").disabled
+    assert any("al menos una captura" in i.value for i in at.info)
+    # Tampoco desde la barra de pasos
+    assert _boton(at, "barra_2").disabled
+
+
+def test_paso1_no_avanza_si_ningun_curso_es_valido():
+    at = _con_curso()
+    d = at.session_state["datos"]
+    d["cursos"][1]["codigo"] = ""  # curso con error
+    at.session_state["datos"] = d
+    at.run()
+    assert _boton(at, "continuar").disabled
+    assert any("corrige los errores" in i.value for i in at.info)
+
+
+def test_ir_y_volver_conserva_todo():
+    at = _con_curso()
+    _boton(at, "continuar").click().run()          # -> paso 2
+    assert _paso(at) == 2
+    _por_etiqueta(at.radio, "¿Quieres configurarlas?").set_value("Configurar horarios inamovibles").run()
+    _boton(at, "continuar").click().run()          # -> paso 3
+    assert _paso(at) == 3
+
+    # Preferencias
+    at.radio[0].set_value("Ordenado (sin huecos)").run()
+    at.multiselect[0].set_value(["Tarde (11-18)"]).run()
+    _por_etiqueta(at.text_input, "1001 · CURSO DE PRUEBA").input("Rojas").run()
+    _boton(at, "continuar").click().run()          # -> paso 4
+    assert _paso(at) == 4
+    assert at.session_state["datos"]["prioridad"] == ["profesores", "orden", "turno"]
+
+    # Simulamos un arrastre (AppTest no puede arrastrar): turno primero
+    d = at.session_state["datos"]
+    d["prioridad"] = ["turno", "profesores", "orden"]
+    at.session_state["datos"] = d
+
+    # Volver al paso 1 por la barra y regresar paso a paso
+    _boton(at, "barra_1").click().run()
+    assert _paso(at) == 1
+    assert _por_etiqueta(at.text_input, "Código").value == "1001"
+    _boton(at, "barra_2").click().run()
+    assert _por_etiqueta(at.radio, "¿Quieres configurarlas?").value == "Configurar horarios inamovibles"
+    _boton(at, "barra_3").click().run()
+    assert at.radio[0].value == "Ordenado (sin huecos)"
+    assert at.multiselect[0].value == ["Tarde (11-18)"]
+    assert _por_etiqueta(at.text_input, "1001 · CURSO DE PRUEBA").value == "Rojas"
+    _boton(at, "barra_4").click().run()
+    assert at.session_state["datos"]["prioridad"] == ["turno", "profesores", "orden"]
+
+
+def test_campos_del_curso_se_conservan():
+    at = _con_curso()
+    _por_etiqueta(at.text_input, "Nombre del curso").input("CURSO CORREGIDO").run()
+    _boton(at, "continuar").click().run()
+    _boton(at, "atras").click().run()
+    assert _por_etiqueta(at.text_input, "Nombre del curso").value == "CURSO CORREGIDO"
+
+
+def test_generar_y_propuestas_desactualizadas():
+    at = _con_curso()
+    for _ in range(3):
+        _boton(at, "continuar").click().run()
+    assert _paso(at) == 4
+    _boton(at, "continuar").click().run()          # Generar propuestas -> paso 5
+    assert _paso(at) == 5
+    assert any("combinaciones sin cruces" in s.value for s in at.success)
+
+    # Cambiar una preferencia después de generar
+    _boton(at, "barra_3").click().run()
+    at.radio[0].set_value("Flexible (me da igual)").run()
+    _boton(at, "barra_5").click().run()
+    assert not at.success                           # ya no se muestran como vigentes
+    assert any("ya no sirven" in w.value for w in at.warning)
+    _boton(at, "generar_paso5").click().run()
+    assert any("combinaciones sin cruces" in s.value for s in at.success)
+
+
+def test_reiniciar_borra_todo():
+    at = _con_curso()
+    _boton(at, "continuar").click().run()
+    sesion = at.session_state["datos"]["sesion"]
+    _boton(at, "reiniciar").click().run()
+    _boton(at, "reiniciar_si").click().run()
+    d = at.session_state["datos"]
+    assert d["cursos"] == {} and d["paso"] == 1
+    assert d["sesion"] != sesion  # claves de widgets nuevas: el cargador queda vacío
+
+
+@pytest.mark.parametrize("paso", [1, 2, 3, 4, 5])
+def test_cada_paso_se_dibuja_sin_errores(paso):
+    at = _con_curso()
+    d = at.session_state["datos"]
+    d["paso"], d["max_visitado"] = paso, 5
+    at.session_state["datos"] = d
+    at.run()
+    assert not at.exception
