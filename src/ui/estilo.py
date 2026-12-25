@@ -96,6 +96,25 @@ CSS = """
 .st-key-pref_turno button p, [class*="st-key-orden_btn_"] button p { text-align:left; }
 [class*="st-key-orden_btn_"] button { padding:.6rem .9rem; }
 [class*="st-key-orden_btn_"] button p { line-height:1.35; }
+
+/* --- Paso 5: propuestas --- */
+.prop-insignia { background:#D1FAE5; color:#065F46; border:1px solid #A7F3D0; border-radius:999px;
+  font-weight:700; font-size:.75rem; padding:.1rem .6rem; margin-right:.5rem; }
+.prop-creditos { font-family:ui-monospace, monospace; color:#475569; font-size:.8rem; }
+.prop-titulo { font-weight:700; font-size:1.25rem; color:#0F172A; margin-top:.3rem; }
+.prop-puntaje { text-align:right; line-height:1.1; }
+.prop-puntaje small { display:block; color:#64748B; font-size:.75rem; }
+.prop-puntaje b { font-size:2rem; color:#4F46E5; } .prop-puntaje span { color:#94A3B8; margin-left:.2rem; }
+.pref-chips { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:.5rem; margin:.6rem 0 .8rem 0; }
+.pref-chip { border:1px solid #E2E8F0; border-radius:.75rem; padding:.55rem .7rem; background:#F8FAFC; }
+.pref-chip.cumple { background:#F0FDF4; border-color:#BBF7D0; }
+.pref-chip.parcial { background:#FFFBEB; border-color:#FDE68A; }
+.pref-chip.sacrifica { background:#FEF2F2; border-color:#FECACA; }
+.pc-cab { font-size:.82rem; color:#334155; font-weight:600; }
+.pc-estado { font-weight:700; font-size:1rem; color:#0F172A; }
+.pc-det { font-size:.75rem; color:#64748B; }
+[data-testid="stTabs"] button[role="tab"] { font-weight:600; }
+[class*="st-key-propuesta_"] { background:#FFFFFF; }
 </style>
 """
 
@@ -129,7 +148,7 @@ def titulo_paso(n: int, icono: str, titulo: str, descripcion: str, extra=None):
     """
     with st.container(key="titulo_paso"):
         if extra:
-            c_ic, c_tx, c_ex = st.columns([0.6, 7.4, 2], vertical_alignment="center")
+            c_ic, c_tx, c_ex = st.columns([0.6, 6.9, 2.5], vertical_alignment="center")
             with c_ex:
                 extra()
         else:

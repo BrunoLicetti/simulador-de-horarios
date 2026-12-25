@@ -117,16 +117,16 @@ def test_generar_y_propuestas_desactualizadas():
     assert _paso(at) == 4
     _boton(at, "continuar").click().run()          # Generar propuestas -> paso 5
     assert _paso(at) == 5
-    assert any("combinaciones sin cruces" in s.value for s in at.success)
+    assert len(at.tabs) >= 1                        # pestañas de propuestas vigentes
 
     # Cambiar una preferencia después de generar
     _boton(at, "barra_3").click().run()
     _boton(at, "orden_btn_flexible").click().run()
     _boton(at, "barra_5").click().run()
-    assert not at.success                           # ya no se muestran como vigentes
+    assert not at.tabs                              # ya no se muestran como vigentes
     assert any("ya no sirven" in w.value for w in at.warning)
     _boton(at, "generar_paso5").click().run()
-    assert any("combinaciones sin cruces" in s.value for s in at.success)
+    assert len(at.tabs) >= 1                        # pestañas de propuestas vigentes
 
 
 def test_reiniciar_borra_todo():
