@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from ..modelos import DIAS_LARGOS, HORA_MAX, HORA_MIN
+from . import estilo
 from .estado import datos, k
 
 FRANJAS = [f"{h}-{h + 1}" for h in range(HORA_MIN, HORA_MAX)]
@@ -54,9 +55,9 @@ def consolidar():
 
 def mostrar():
     ina = datos()["inamovibles"]
-    st.subheader("2. Horas inamovibles")
-    st.write("Marca las horas que **ya tienes ocupadas** (prácticas, trabajo, deporte, almuerzo…). "
-             "Ningún curso se pondrá en esas horas.")
+    estilo.titulo_paso(2, "lock", "Horas inamovibles",
+                       "Marca las horas que <b>ya tienes ocupadas</b> (prácticas, trabajo, deporte, almuerzo…). "
+                       "Ningún curso se pondrá en esas horas.")
     opciones = ["No configurar horarios inamovibles", "Configurar horarios inamovibles"]
     st.radio("¿Quieres configurarlas?", opciones, index=int(ina["activas"]), key=k("ina_activas"),
              on_change=_guardar_activas)

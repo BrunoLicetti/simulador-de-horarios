@@ -2,6 +2,7 @@
 import streamlit as st
 
 from ..modelos import DIAS, Curso
+from . import estilo
 from .estado import datos, guardar, k
 
 ORDEN = {"Ordenado (sin huecos)": "ordenado", "Regular (algunos huecos)": "regular",
@@ -20,8 +21,8 @@ def _apellidos(texto: str) -> list[str]:
 
 def mostrar(cursos: list[Curso]):
     p = datos()["preferencias"]
-    st.subheader("3. Preferencias")
-    st.caption("Todas son opcionales: solo suman puntos, nunca descartan un horario.")
+    estilo.titulo_paso(3, "tune", "Preferencias",
+                       "Profesores, orden y turno. Todas son opcionales: solo suman puntos, nunca descartan un horario.")
 
     # --- Profesores preferidos ---
     with st.container(border=True):

@@ -146,3 +146,35 @@ def test_cada_paso_se_dibuja_sin_errores(paso):
     at.session_state["datos"] = d
     at.run()
     assert not at.exception
+
+
+def test_cargar_ejemplo_sin_cursos():
+    at = _app()
+    _boton(at, "ejemplo").click().run()
+    codigos = sorted(c["codigo"] for c in at.session_state["datos"]["cursos"].values())
+    assert codigos == ["9001", "9002", "9003"]
+    assert not _boton(at, "continuar").disabled
+
+
+def test_cargar_ejemplo_pregunta_si_ya_hay_cursos():
+    at = _con_curso()
+    _boton(at, "ejemplo").click().run()
+    # Aún no reemplaza: pide confirmación
+    assert [c["codigo"] for c in at.session_state["datos"]["cursos"].values()] == ["1001"]
+    _boton(at, "ejemplo_no").click().run()
+    assert [c["codigo"] for c in at.session_state["datos"]["cursos"].values()] == ["1001"]
+    _boton(at, "ejemplo").click().run()
+    _boton(at, "ejemplo_si").click().run()
+    assert "1001" not in [c["codigo"] for c in at.session_state["datos"]["cursos"].values()]
+
+
+def test_avisos_del_ocr_visibles_sin_abrir_la_tarjeta():
+    at = _con_curso()
+    d = at.session_state["datos"]
+    d["cursos"][1]["avisos"] = ["Revisa la sección 102: el horario se leyó dudoso."]
+    at.session_state["datos"] = d
+    at.run()
+    expander = at.expander[0]
+    aviso = next(w for w in at.warning if "se leyó dudoso" in w.value)
+    # El aviso no está dentro del desplegable «Editar curso»
+    assert aviso not in list(expander.warning)

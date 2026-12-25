@@ -5,6 +5,7 @@ import streamlit as st
 from ..modelos import Curso
 from ..motor import generar_propuestas
 from . import estado
+from . import estilo
 from .estado import datos, guardar, k
 from ..pdf import generar_pdf
 from ..render import (CAMPOS, CAMPOS_POR_DEFECTO, MAX_CAMPOS, campos_validos, colores_por_curso,
@@ -54,7 +55,8 @@ def generar():
 
 
 def mostrar(cursos: list[Curso], con_error: list[str]):
-    st.subheader("5. Propuestas")
+    estilo.titulo_paso(5, "calendar_month", "Propuestas",
+                       "Hasta 4 horarios sin cruces, ordenados por cuánto cumplen tus preferencias.")
     if con_error:
         st.warning("Estos cursos tienen errores y **no se incluyeron** (corrígelos en el paso 1): "
                    + ", ".join(con_error))

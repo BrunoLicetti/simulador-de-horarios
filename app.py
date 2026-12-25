@@ -1,18 +1,13 @@
 """Punto de entrada de la app. Ejecutar con:  streamlit run app.py"""
 import streamlit as st
 
-from src.ui import cursos, estado, inamovibles, navegacion, preferencias, prioridades, resultados
+from src.ui import cursos, estado, estilo, inamovibles, navegacion, preferencias, prioridades, resultados
 
 st.set_page_config(page_title="Simulador de Horarios", page_icon="📅", layout="wide")
 estado.iniciar()
+estilo.aplicar()
 
-# --- Encabezado ---
-izq, der = st.columns([5, 1])
-izq.title("📅 Simulador de Horarios de Matrícula")
-izq.caption("Sube tus cursos, marca tus horas ocupadas, elige tus preferencias y obtén propuestas sin cruces. "
-            "Nada se guarda: al cerrar la página se borra todo.")
-if der.button("↺ Reiniciar", key="reiniciar", width="stretch"):
-    navegacion.confirmar_reinicio()
+estilo.encabezado(navegacion.confirmar_reinicio)
 
 navegacion.barra()
 

@@ -5,6 +5,7 @@ from streamlit_sortables import sort_items
 from ..modelos import Curso
 from ..motor import PREFERENCIAS, pesos_por_posicion, preferencias_activas
 from . import estado
+from . import estilo
 from .estado import datos, k
 
 
@@ -16,7 +17,8 @@ def orden_vigente(cursos: list[Curso]) -> list[str]:
 
 
 def mostrar(cursos: list[Curso]):
-    st.subheader("4. Prioridades")
+    estilo.titulo_paso(4, "low_priority", "Prioridades",
+                       "Ordena tus preferencias: la de arriba pesa más al elegir entre horarios.")
     orden = orden_vigente(cursos)
     datos()["prioridad"] = orden
     if not orden:

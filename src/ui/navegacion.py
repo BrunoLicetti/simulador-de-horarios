@@ -4,12 +4,13 @@ import streamlit as st
 from . import estado, inamovibles, resultados
 from .estado import datos
 
+# (título, descripción, ícono Material)
 PASOS = [
-    ("Cursos", "Capturas y secciones"),
-    ("Horas inamovibles", "Lo que ya tienes ocupado"),
-    ("Preferencias", "Profesores, orden y turno"),
-    ("Prioridades", "Qué importa más"),
-    ("Propuestas", "Tus horarios"),
+    ("Cursos", "Capturas y secciones", "upload"),
+    ("Horas inamovibles", "Lo que ya tienes ocupado", "lock"),
+    ("Preferencias", "Profesores, orden y turno", "tune"),
+    ("Prioridades", "Qué importa más", "low_priority"),
+    ("Propuestas", "Tus horarios", "calendar_month"),
 ]
 
 
@@ -44,16 +45,14 @@ def barra():
     """Barra de pasos: activo, completado (✓) o pendiente. Solo se puede ir a pasos visitados."""
     d = datos()
     bloqueo = motivo_bloqueo_paso1()
-    columnas = st.columns(len(PASOS))
-    for n, ((titulo, _desc), col) in enumerate(zip(PASOS, columnas), start=1):
-        if n == d["paso"]:
-            icono = "▶"
-        elif n <= d["max_visitado"]:
-            icono = "✓"
-        else:
-            icono = "○"
+    with st.container(key="barra_pasos"):
+        columnas = st.columns(len(PASOS))
+    for n, ((titulo, _desc, icono), col) in enumerate(zip(PASOS, columnas), start=1):
+        # Actual: su ícono resaltado; visitado: check verde; pendiente: gris y deshabilitado
+        if n != d["paso"] and n <= d["max_visitado"]:
+            icono = "check_circle"
         deshabilitado = n > d["max_visitado"] or (n > 1 and bloqueo is not None)
-        col.button(f"{icono} {n}. {titulo}", key=f"barra_{n}", width="stretch",
+        col.button(f"{n}. {titulo}", icon=f":material/{icono}:", key=f"barra_{n}", width="stretch",
                    type="primary" if n == d["paso"] else "secondary",
                    disabled=deshabilitado and n != d["paso"], on_click=ir_a, args=(n,))
 
@@ -63,21 +62,24 @@ def botones():
     d = datos()
     paso = d["paso"]
     st.divider()
-    izq, centro, der = st.columns([1, 2, 1])
+    izq, centro, der = st.columns([1, 2, 1], vertical_alignment="center")
     if paso > 1:
-        izq.button(f"← Atrás ({PASOS[paso - 2][0]})", key="atras", on_click=ir_a, args=(paso - 1,),
-                   width="stretch")
+        izq.button("Atrás", icon=":material/arrow_back:", key="atras",
+                   on_click=ir_a, args=(paso - 1,), width="stretch")
     if paso == 1:
         bloqueo = motivo_bloqueo_paso1()
         if bloqueo:
             centro.info(bloqueo)
-        der.button(f"Continuar ({PASOS[1][0]}) →", key="continuar", type="primary", disabled=bloqueo is not None,
+        else:
+            n = len(estado.cursos_listos()[0])
+            izq.markdown(f"Total: **{n} curso(s)** listos para la simulación.")
+        der.button("Continuar →", key="continuar", type="primary", disabled=bloqueo is not None,
                    on_click=ir_a, args=(2,), width="stretch")
     elif paso in (2, 3):
-        der.button(f"Continuar ({PASOS[paso][0]}) →", key="continuar", type="primary",
+        der.button("Continuar →", key="continuar", type="primary",
                    on_click=ir_a, args=(paso + 1,), width="stretch")
     elif paso == 4:
-        der.button("🚀 Generar propuestas", key="continuar", type="primary",
+        der.button("Generar propuestas", icon=":material/auto_awesome:", key="continuar", type="primary",
                    on_click=generar_y_ver, width="stretch")
 
 
