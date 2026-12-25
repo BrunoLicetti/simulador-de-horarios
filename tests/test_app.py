@@ -74,9 +74,9 @@ def test_ir_y_volver_conserva_todo():
     assert _paso(at) == 3
 
     # Preferencias
-    at.radio[0].set_value("Ordenado (sin huecos)").run()
-    at.multiselect[0].set_value(["Tarde (11-18)"]).run()
-    _por_etiqueta(at.text_input, "1001 · CURSO DE PRUEBA").input("Rojas").run()
+    _boton(at, "orden_btn_ordenado").click().run()
+    _boton(at, "turno_tarde").click().run()
+    _por_etiqueta(at.multiselect, "1001 · CURSO DE PRUEBA").set_value(["Rojas"]).run()
     _boton(at, "continuar").click().run()          # -> paso 4
     assert _paso(at) == 4
     assert at.session_state["datos"]["prioridad"] == ["profesores", "orden", "turno"]
@@ -94,9 +94,10 @@ def test_ir_y_volver_conserva_todo():
     assert len(at.session_state["datos"]["inamovibles"]["horas"]) == 6
     assert at.toggle[0].value is True
     _boton(at, "barra_3").click().run()
-    assert at.radio[0].value == "Ordenado (sin huecos)"
-    assert at.multiselect[0].value == ["Tarde (11-18)"]
-    assert _por_etiqueta(at.text_input, "1001 · CURSO DE PRUEBA").value == "Rojas"
+    assert at.session_state["datos"]["preferencias"]["orden"] == "ordenado"
+    assert _boton(at, "orden_btn_ordenado").proto.type == "primary"
+    assert _boton(at, "turno_tarde").proto.type == "primary"
+    assert _por_etiqueta(at.multiselect, "1001 · CURSO DE PRUEBA").value == ["Rojas"]
     _boton(at, "barra_4").click().run()
     assert at.session_state["datos"]["prioridad"] == ["turno", "profesores", "orden"]
 
@@ -120,7 +121,7 @@ def test_generar_y_propuestas_desactualizadas():
 
     # Cambiar una preferencia después de generar
     _boton(at, "barra_3").click().run()
-    at.radio[0].set_value("Flexible (me da igual)").run()
+    _boton(at, "orden_btn_flexible").click().run()
     _boton(at, "barra_5").click().run()
     assert not at.success                           # ya no se muestran como vigentes
     assert any("ya no sirven" in w.value for w in at.warning)
@@ -223,3 +224,53 @@ def test_apagar_conserva_las_horas_pero_no_las_aplica():
     assert at.toggle[0].value is False
     from src.ui import estado
     assert len(at.session_state["datos"]["inamovibles"]["horas"]) == 6
+
+
+def _ir_al_paso3() -> AppTest:
+    at = _con_curso()
+    _boton(at, "continuar").click().run()
+    _boton(at, "continuar").click().run()
+    assert _paso(at) == 3
+    return at
+
+
+def test_sin_preferencia_desmarca_los_turnos():
+    at = _ir_al_paso3()
+    p = lambda: at.session_state["datos"]["preferencias"]
+    assert _boton(at, "turno_ninguno").proto.type == "primary"   # sin turnos: «Sin preferencia»
+    _boton(at, "turno_manana").click().run()
+    _boton(at, "turno_noche").click().run()
+    assert p()["turnos"] == ["manana", "noche"]
+    assert _boton(at, "turno_ninguno").proto.type == "secondary"
+    _boton(at, "turno_manana").click().run()                     # desmarcar uno
+    assert p()["turnos"] == ["noche"]
+    _boton(at, "turno_ninguno").click().run()
+    assert p()["turnos"] == []
+
+
+def test_prioridades_solo_muestran_las_configuradas():
+    at = _ir_al_paso3()
+    _boton(at, "orden_btn_flexible").click().run()               # sin orden: ninguna activa
+    _boton(at, "continuar").click().run()
+    assert any("No configuraste" in i.value for i in at.info)
+    _boton(at, "barra_3").click().run()
+    _boton(at, "turno_tarde").click().run()                      # solo turno
+    _boton(at, "barra_4").click().run()
+    assert any("Solo configuraste una" in i.value for i in at.info)
+    _boton(at, "barra_3").click().run()
+    _boton(at, "orden_btn_regular").click().run()
+    _boton(at, "barra_4").click().run()
+    assert at.session_state["datos"]["prioridad"] == ["turno", "orden"]   # la nueva va al final
+
+
+def test_orden_guardado_llega_al_motor():
+    from src.motor import pesos_por_posicion, preferencias_activas
+    from src.ui import estado
+    at = _ir_al_paso3()
+    _boton(at, "turno_tarde").click().run()
+    d = at.session_state["datos"]
+    d["prioridad"] = ["turno", "orden"]
+    at.session_state["datos"] = d
+    _boton(at, "continuar").click().run()
+    assert at.session_state["datos"]["prioridad"] == ["turno", "orden"]
+    assert pesos_por_posicion(["turno", "orden"]) == {"turno": 2, "orden": 1}

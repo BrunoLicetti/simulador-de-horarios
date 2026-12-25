@@ -82,6 +82,20 @@ CSS = """
   padding:.75rem 1rem; }
 .contador { color:#BE123C; font-weight:700; font-size:.85rem; text-align:right; }
 .st-key-limpiar button { color:#BE123C; border-color:#FECDD3; }
+
+/* --- Paso 3: tarjetas de preferencias --- */
+.pref-titulo { font-weight:700; font-size:1.05rem; color:#0F172A; display:flex; align-items:center; gap:.4rem; }
+.pref-titulo .icono { color:#4F46E5; font-size:1.35rem; }
+.pref-ayuda { color:#64748B; font-size:.85rem; margin:.15rem 0 .6rem 0; }
+.st-key-pref_turno button, [class*="st-key-orden_btn_"] button { justify-content:flex-start; min-height:3rem;
+  background:#FFFFFF; color:#334155; border:1px solid #E2E8F0; }
+.st-key-pref_turno button[data-testid="stBaseButton-primary"],
+[class*="st-key-orden_btn_"] button[data-testid="stBaseButton-primary"] {
+  background:#EEF2FF; color:#3730A3; border:1.5px solid #4F46E5; }
+.st-key-pref_turno button > div, [class*="st-key-orden_btn_"] button > div { justify-content:flex-start; }
+.st-key-pref_turno button p, [class*="st-key-orden_btn_"] button p { text-align:left; }
+[class*="st-key-orden_btn_"] button { padding:.6rem .9rem; }
+[class*="st-key-orden_btn_"] button p { line-height:1.35; }
 </style>
 """
 

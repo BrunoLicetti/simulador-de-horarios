@@ -1,66 +1,116 @@
-"""Paso 3: preferencias blandas (profesores, orden, virtualidad y turno)."""
+"""Paso 3: preferencias blandas (profesores, turno, orden y virtualidad), en tarjetas."""
 import streamlit as st
 
 from ..modelos import DIAS, Curso
 from . import estilo
 from .estado import datos, guardar, k
 
-ORDEN = {"Ordenado (sin huecos)": "ordenado", "Regular (algunos huecos)": "regular",
-         "Flexible (me da igual)": "flexible"}
-TURNOS = {"Mañana (7-11)": "manana", "Tarde (11-18)": "tarde", "Noche (18-22)": "noche"}
-VIRTUALIDAD = {"Regular": "regular", "Menos virtualidad": "menos"}
+# (clave, nombre, descripción, ícono)
+ORDEN = [
+    ("ordenado", "Ordenado (sin huecos)", "Clases seguidas en cada día, sin horas libres entre ellas.", "view_agenda"),
+    ("regular", "Regular (algunos huecos)", "Acepta alguna hora libre para descansar o almorzar.", "calendar_view_day"),
+    ("flexible", "Flexible (me da igual)", "No importan los huecos si así mejoran profesores o turno.", "dashboard"),
+]
+TURNOS = [
+    ("manana", "Mañana", "7:00 – 11:00", "wb_twilight"),
+    ("tarde", "Tarde", "11:00 – 18:00", "light_mode"),
+    ("noche", "Noche", "18:00 – 22:00", "dark_mode"),
+]
 
 
-def _inverso(mapa: dict, valor):
-    return next(t for t, v in mapa.items() if v == valor)
+def _cabecera(icono: str, titulo: str, ayuda: str):
+    st.markdown(f'<div class="pref-titulo">{estilo.icono_html(icono)} {titulo}</div>'
+                f'<div class="pref-ayuda">{ayuda}</div>', unsafe_allow_html=True)
 
 
-def _apellidos(texto: str) -> list[str]:
-    return [a.strip() for a in (texto or "").split(",") if a.strip()]
+# --- Callbacks de las tarjetas ---------------------------------------------------
+def _alternar_turno(turno: str | None):
+    """Marca/desmarca un turno. None = «Sin preferencia», que desmarca todos."""
+    p = datos()["preferencias"]
+    if turno is None:
+        p["turnos"] = []
+    elif turno in p["turnos"]:
+        p["turnos"] = [t for t in p["turnos"] if t != turno]
+    else:
+        p["turnos"] = [t for t, *_ in TURNOS if t in p["turnos"] or t == turno]
+
+
+def _elegir_orden(orden: str):
+    datos()["preferencias"]["orden"] = orden
+
+
+def _guardar_virtualidad(clave: str):
+    datos()["preferencias"]["virtualidad"] = "menos" if st.session_state[clave] else "regular"
+
+
+# --- Tarjetas ----------------------------------------------------------------------
+def _profesores(cursos: list[Curso]):
+    p = datos()["preferencias"]
+    _cabecera("person_check", "Profesores preferidos",
+              "Elige, en cada curso, los profesores con los que prefieres llevarlo.")
+    if not cursos:
+        st.info("Primero carga tus cursos (sin errores) en el paso 1.")
+    for c in cursos:
+        apellidos = sorted({s.profesor for s in c.secciones if s.profesor})
+        titulo = f"{c.codigo} · {c.nombre}"
+        if len(apellidos) <= 1:
+            st.caption(f"**{titulo}**: " + (f"solo lo dicta {apellidos[0]}." if apellidos else "sin profesores."))
+            continue
+        clave = k(f"pref_prof_{c.codigo}")
+        elegidos = [a for a in p["profesores"].get(c.codigo, []) if a in apellidos]
+        st.multiselect(titulo, apellidos, default=elegidos, key=clave, placeholder="Sin preferencia",
+                       on_change=guardar, args=(p["profesores"], c.codigo, clave, list))
+
+
+def _turno():
+    p = datos()["preferencias"]
+    _cabecera("schedule", "Turno preferido", "Puedes elegir más de uno. Las horas fuera del turno restan puntos.")
+    opciones = TURNOS + [(None, "Sin preferencia", "", "tune")]
+    for fila in (opciones[:2], opciones[2:]):
+        for col, (clave, nombre, horas, icono) in zip(st.columns(2), fila):
+            elegido = (clave in p["turnos"]) if clave else not p["turnos"]
+            col.button(f"**{nombre}**" + (f" · {horas}" if horas else ""), icon=f":material/{'check_circle' if elegido else icono}:",
+                       key=f"turno_{clave or 'ninguno'}", type="primary" if elegido else "secondary",
+                       width="stretch", on_click=_alternar_turno, args=(clave,))
+
+
+def _orden():
+    p = datos()["preferencias"]
+    _cabecera("layers", "Nivel de orden", "Cuánto te importan las horas libres entre clases de un mismo día.")
+    for clave, nombre, descripcion, icono in ORDEN:
+        elegido = p["orden"] == clave
+        # Nombre y descripción dentro del mismo botón-tarjeta
+        st.button(f"**{nombre}**  \n{descripcion}",
+                  icon=f":material/{'radio_button_checked' if elegido else 'radio_button_unchecked'}:",
+                  key=f"orden_btn_{clave}", type="primary" if elegido else "secondary", width="stretch",
+                  on_click=_elegir_orden, args=(clave,))
+    if p["orden"] == "ordenado":
+        st.info("«Ordenado» también puede reducir los días que vas a la universidad.", icon=":material/info:")
+
+
+def _virtualidad():
+    p = datos()["preferencias"]
+    _cabecera("laptop", "Virtualidad", "Si un día tienes clases virtuales, prefiere no llevar cursos ese día.")
+    clave = k("pref_virt")
+    st.checkbox("Prefiero menos virtualidad", value=p["virtualidad"] == "menos", key=clave,
+                on_change=_guardar_virtualidad, args=(clave,))
+    if p["virtualidad"] == "menos":
+        st.selectbox("¿Cuál es tu día virtual?", DIAS[:5], index=p["dia_virtual"], key=k("pref_dia"),
+                     help="Un curso con cualquier clase ese día cuenta como virtual.",
+                     on_change=guardar, args=(p, "dia_virtual", k("pref_dia"), DIAS.index))
 
 
 def mostrar(cursos: list[Curso]):
-    p = datos()["preferencias"]
     estilo.titulo_paso(3, "tune", "Preferencias",
-                       "Profesores, orden y turno. Todas son opcionales: solo suman puntos, nunca descartan un horario.")
-
-    # --- Profesores preferidos ---
-    with st.container(border=True):
-        st.markdown("**👩‍🏫 Profesores preferidos** (por curso, apellidos separados por coma)")
-        if not cursos:
-            st.info("Primero carga tus cursos (sin errores) en el paso 1.")
-        for c in cursos:
-            apellidos = sorted({s.profesor for s in c.secciones if s.profesor})
-            clave = k(f"pref_prof_{c.codigo}")
-            st.text_input(f"{c.codigo} · {c.nombre}", value=", ".join(p["profesores"].get(c.codigo, [])),
-                          key=clave, placeholder=("p. ej. " + ", ".join(apellidos[:2])) if apellidos else "",
-                          help="Profesores en la captura: " + ", ".join(apellidos),
-                          on_change=guardar, args=(p["profesores"], c.codigo, clave, _apellidos))
-
-    # --- Orden ---
-    with st.container(border=True):
-        st.markdown("**🧩 Nivel de orden** (horas libres entre clases en un mismo día)")
-        st.radio("Orden", list(ORDEN), index=list(ORDEN.values()).index(p["orden"]), key=k("pref_orden"),
-                 horizontal=True, label_visibility="collapsed",
-                 on_change=guardar, args=(p, "orden", k("pref_orden"), ORDEN.get))
-        if p["orden"] == "ordenado":
-            st.info("Esto puede reducir los días que vas a la universidad.")
-
-    # --- Virtualidad ---
-    with st.container(border=True):
-        st.markdown("**💻 Virtualidad**")
-        st.radio("Virtualidad", list(VIRTUALIDAD), index=list(VIRTUALIDAD.values()).index(p["virtualidad"]),
-                 key=k("pref_virt"), horizontal=True, label_visibility="collapsed",
-                 on_change=guardar, args=(p, "virtualidad", k("pref_virt"), VIRTUALIDAD.get))
-        if p["virtualidad"] == "menos":
-            st.selectbox("¿Cuál es tu día virtual?", DIAS[:5], index=p["dia_virtual"], key=k("pref_dia"),
-                         help="Un curso con cualquier clase ese día cuenta como virtual.",
-                         on_change=guardar, args=(p, "dia_virtual", k("pref_dia"), DIAS.index))
-
-    # --- Turno ---
-    with st.container(border=True):
-        st.markdown("**🕐 Turno**")
-        st.multiselect("Turnos preferidos", list(TURNOS), default=[_inverso(TURNOS, t) for t in p["turnos"]],
-                       key=k("pref_turnos"), placeholder="Sin preferencia", label_visibility="collapsed",
-                       on_change=guardar,
-                       args=(p, "turnos", k("pref_turnos"), lambda v: [TURNOS[t] for t in v]))
+                       "Todas son opcionales: solo suman puntos, nunca descartan un horario.")
+    izq, der = st.columns(2)
+    with izq:
+        with st.container(border=True, key="pref_profesores"):
+            _profesores(cursos)
+        with st.container(border=True, key="pref_orden"):
+            _orden()
+    with der:
+        with st.container(border=True, key="pref_turno"):
+            _turno()
+        with st.container(border=True, key="pref_virtualidad"):
+            _virtualidad()
