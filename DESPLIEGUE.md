@@ -10,6 +10,8 @@ Cada vez que hagas `git push`, la app se actualiza sola.
   - `app.py` – la app.
   - `requirements.txt` – librerías de Python.
   - `packages.txt` – programas del sistema: Tesseract y su idioma español.
+  - `.streamlit/config.toml` – el tema claro (colores y bordes). Se sube con el repositorio.
+- No hace falta ninguna clave ni "Secret": la app no usa servicios de pago.
 
 ## Paso a paso
 
@@ -42,6 +44,13 @@ Cada vez que hagas `git push`, la app se actualiza sola.
     `tesseract-ocr` y `tesseract-ocr-spa`. Luego en *Manage app* → **Reboot app**.
   - `ModuleNotFoundError` → falta una librería en `requirements.txt`; añádela, haz commit y push.
 - Para reiniciar después de cambiar configuraciones: *Manage app* → **Reboot app**.
+
+## Probar una rama antes de fusionarla
+
+Para ver un rediseño (por ejemplo la rama `diseno-v3`) sin tocar la app principal, crea una
+**segunda app** en share.streamlit.io con el mismo repositorio, pero en **Branch** elige `diseno-v3`
+y ponle otra URL (p. ej. `simulador-horarios-v3`). Cuando fusiones la rama en `main`, puedes borrarla
+desde *Manage app* → **Delete app**.
 
 ## Actualizar la app
 
