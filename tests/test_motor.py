@@ -4,6 +4,8 @@ Días: 0 = LUN, 1 = MAR, 2 = MIE, 3 = JUE, 4 = VIE, 5 = SAB.
 """
 import itertools
 
+import pytest
+
 from src.modelos import Bloque, Curso, Preferencias, Seccion
 from src.motor import (
     contar_huecos,
@@ -219,3 +221,42 @@ def test_diagnostico_choque_de_tres():
     diag = res.diagnostico
     assert not diag.pares_incompatibles and diag.sugerencias
     assert "3 o más" in "\n".join(diag.mensajes())
+
+
+
+# --- Estado del orden según horas de hueco castigadas (V3, Fase 5) ---------------
+def _estado_orden(castigo: int, metrica: float = 1.0) -> str:
+    from src.motor import Evaluacion, Propuesta
+    ev = Evaluacion({"orden": metrica}, {"orden": "x"}, 100.0, castigo, castigo)
+    return Propuesta("t", {}, ev).resumen()[0][0]
+
+
+@pytest.mark.parametrize("horas, esperado", [(0, "cumple"), (1, "parcial"), (3, "parcial"),
+                                              (4, "sacrifica"), (9, "sacrifica")])
+def test_estado_orden_por_horas(horas, esperado):
+    assert _estado_orden(horas) == esperado
+
+
+def test_orden_con_huecos_ya_no_dice_cumple():
+    # Antes: si todas tenían huecos, la mejor salía con métrica 1.0 -> "cumple"
+    assert _estado_orden(2, metrica=1.0) == "parcial"
+    assert _estado_orden(0, metrica=0.0) == "cumple"
+
+
+def test_puntajes_y_orden_iguales_a_main():
+    """Los puntajes y el orden de las propuestas no cambian con la corrección del resumen."""
+    from src.ejemplo import cursos_ejemplo
+    cursos = cursos_ejemplo()
+    casos = [
+        (Preferencias(inamovibles={(0, 13), (1, 13)}, profesores_preferidos={"9001": ["Quispe"]},
+                      orden="ordenado", turnos={"tarde"}, prioridad=["turno", "orden", "profesores"]),
+         [(88.9, ("102", "202", "301-2")), (68.1, ("102", "201", "302")),
+          (50.0, ("103", "202", "301-1")), (33.3, ("101", "201", "301-1"))]),
+        (Preferencias(orden="regular", virtualidad="menos", dia_virtual=4, prioridad=["virtualidad", "orden"]),
+         [(100.0, ("101", "201", "301-1")), (100.0, ("102", "202", "302")),
+          (80.0, ("103", "201", "302")), (80.0, ("103", "202", "301-1"))]),
+    ]
+    for prefs, esperado in casos:
+        r = generar_propuestas(cursos, prefs)
+        obtenido = [(p.puntaje, tuple(f.etiqueta for f in p.filas.values())) for p in r.propuestas]
+        assert obtenido == esperado

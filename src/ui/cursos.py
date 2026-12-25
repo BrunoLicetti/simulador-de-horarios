@@ -1,175 +1,186 @@
-"""Pestaña 1: subir capturas, revisar lo que leyó el OCR y corregirlo."""
+"""Paso 1: subir capturas, revisar lo que leyó el OCR y corregirlo."""
 from __future__ import annotations
 
-import pandas as pd
+from html import escape
+
 import streamlit as st
 
-from ..modelos import Curso
+from ..ejemplo import cursos_ejemplo
+from ..modelos import DIAS, Curso
 from ..ocr import leer_captura
-from ..tabla import COLUMNAS, curso_a_tabla, tabla_a_secciones
-from .estado import nuevo_id
-
-# Cada curso en la sesión es un diccionario:
-#   "curso":  Curso leído (datos iniciales del encabezado)
-#   "tabla":  tabla inicial para el editor (no se modifica: así el editor no se reinicia)
-#   "avisos": avisos del OCR
-#   "origen": nombre del archivo o "a mano"
-# Lo que el usuario edita lo guarda Streamlit en las claves de los widgets.
-
-
-def _agregar(curso: Curso, avisos: list[str], origen: str) -> int:
-    cid = nuevo_id()
-    st.session_state.cursos[cid] = {"curso": curso, "tabla": curso_a_tabla(curso),
-                                    "avisos": avisos, "origen": origen}
-    return cid
+from ..tabla import COLUMNAS
+from . import estado, estilo
+from .estado import datos, guardar, k
 
 
 def _quitar(cid: int):
-    st.session_state.cursos.pop(cid, None)
-    st.session_state.resultado = None
-
-
-def _codigo_actual(cid: int) -> str:
-    datos = st.session_state.cursos[cid]
-    return st.session_state.get(f"cod_{cid}", datos["curso"].codigo).strip()
+    datos()["cursos"].pop(cid, None)
 
 
 def _procesar_subidas(archivos):
     """Pasa por el OCR las capturas nuevas (las ya leídas se saltan)."""
+    d = datos()
     for archivo in archivos:
-        if archivo.file_id in st.session_state.archivos_leidos:
+        if archivo.file_id in d["archivos_leidos"]:
             continue
-        st.session_state.archivos_leidos.add(archivo.file_id)
+        d["archivos_leidos"].add(archivo.file_id)
         with st.spinner(f"Leyendo {archivo.name}… (puede tardar unos segundos)"):
             try:
                 curso, avisos = leer_captura(archivo.getvalue())
             except Exception as error:  # imagen que no es una captura válida, etc.
                 st.error(f"No se pudo leer **{archivo.name}**: {error} Puedes añadir el curso a mano.")
                 continue
-        repetido = [cid for cid in st.session_state.cursos if _codigo_actual(cid) == curso.codigo]
+        repetido = [cid for cid, c in d["cursos"].items() if c["codigo"].strip() == curso.codigo]
         if repetido:
-            st.session_state.duplicados.append((curso, avisos, archivo.name, repetido[0]))
+            d["duplicados"].append((curso, avisos, archivo.name, repetido[0]))
         else:
-            _agregar(curso, avisos, archivo.name)
-        st.session_state.resultado = None
+            estado.agregar_curso(curso, avisos, archivo.name)
+
+
+def _resolver_duplicado(n: int, reemplazar: bool):
+    curso, avisos, origen, cid_viejo = datos()["duplicados"].pop(n)
+    if reemplazar:
+        _quitar(cid_viejo)
+        estado.agregar_curso(curso, avisos, origen)
 
 
 def _mostrar_duplicados():
     """Pregunta qué hacer con capturas de un curso que ya estaba cargado."""
-    for n, (curso, avisos, origen, cid_viejo) in enumerate(list(st.session_state.duplicados)):
+    for n, (curso, _avisos, _origen, _cid) in enumerate(list(datos()["duplicados"])):
         with st.container(border=True):
             st.warning(f"El curso **{curso.codigo} {curso.nombre}** ya estaba cargado. ¿Qué hago con la nueva captura?")
             c1, c2 = st.columns(2)
-            if c1.button("Reemplazar el anterior", key=f"dup_r_{n}_{curso.codigo}"):
-                _quitar(cid_viejo)
-                _agregar(curso, avisos, origen)
-                st.session_state.duplicados.pop(n)
-                st.rerun()
-            if c2.button("Descartar la nueva", key=f"dup_d_{n}_{curso.codigo}"):
-                st.session_state.duplicados.pop(n)
-                st.rerun()
+            c1.button("Reemplazar el anterior", key=f"dup_r_{n}", on_click=_resolver_duplicado, args=(n, True))
+            c2.button("Descartar la nueva", key=f"dup_d_{n}", on_click=_resolver_duplicado, args=(n, False))
 
 
-def _editor_curso(cid: int, datos: dict):
-    """Panel de un curso: encabezado editable, tabla de revisión y avisos."""
-    curso: Curso = datos["curso"]
-    titulo = f"{st.session_state.get(f'cod_{cid}', curso.codigo)} · {st.session_state.get(f'nom_{cid}', curso.nombre)}"
-    with st.expander(titulo or "Curso nuevo", expanded=True):
-        c1, c2, c3, c4 = st.columns([1.2, 4, 1, 1])
-        c1.text_input("Código", value=curso.codigo, key=f"cod_{cid}")
-        c2.text_input("Nombre del curso", value=curso.nombre, key=f"nom_{cid}")
-        c3.number_input("Créditos", value=float(curso.creditos), min_value=0.0, step=0.5, key=f"crd_{cid}")
-        c4.number_input("Nivel", value=int(curso.nivel), min_value=0, step=1, key=f"nv_{cid}")
+def _cargar_ejemplo():
+    """Reemplaza los cursos por los de ejemplo (datos ficticios)."""
+    datos()["cursos"].clear()
+    for curso in cursos_ejemplo():
+        estado.agregar_curso(curso, [], "ejemplo")
 
-        for aviso in datos["avisos"]:
-            st.warning(aviso, icon="⚠️")
 
-        st.caption("Escribe cada día como `7-10`; si hay dos bloques el mismo día: `7-10, 11-14`. "
-                   "Añade filas con el **+** de abajo y bórralas seleccionándolas.")
-        st.data_editor(
-            datos["tabla"],
-            key=f"tabla_{cid}",
-            num_rows="dynamic",
-            hide_index=True,
-            use_container_width=True,
-            column_config={c: st.column_config.TextColumn(c) for c in COLUMNAS}
-            | {"GR": st.column_config.TextColumn("GR", help="Grupo: déjalo vacío si no hay"),
-               "Profesor": st.column_config.TextColumn("Profesor", help="Solo el primer apellido", width="medium")},
-        )
-        _, errores = curso_desde_editor(cid)
+@st.dialog("¿Reemplazar tus cursos?")
+def _confirmar_ejemplo():
+    st.write("Ya tienes cursos cargados. Si cargas el ejemplo, **se quitarán** y se pondrán 3 cursos ficticios.")
+    c1, c2 = st.columns(2)
+    if c1.button("Sí, cargar ejemplo", type="primary", key="ejemplo_si", width="stretch"):
+        _cargar_ejemplo()
+        st.rerun()
+    if c2.button("Cancelar", key="ejemplo_no", width="stretch"):
+        st.rerun()
+
+
+def _pedir_ejemplo():
+    if datos()["cursos"]:
+        _confirmar_ejemplo()
+    else:
+        _cargar_ejemplo()
+        st.rerun()
+
+
+def _resumen_secciones(cid: int) -> str:
+    """HTML con cada sección: número, profesor y pastillas de horario (lo que hay en pantalla)."""
+    tabla = estado.tabla_actual(cid)
+    filas = []
+    for _, f in tabla.iterrows():
+        sec = str(f.get("SEC") or "").strip()
+        if not sec:
+            continue
+        gr = str(f.get("GR") or "").strip()
+        prof = escape(str(f.get("Profesor") or "").strip() or "—")
+        pastillas = "".join(f'<span class="pastilla">{d} {escape(str(f[d]).strip())}</span>'
+                            for d in DIAS if str(f.get(d) or "").strip())
+        etiqueta = escape(f"{sec}-{gr}" if gr else sec)
+        filas.append(f'<div class="secc"><div class="secc-cab"><b>Sección {etiqueta}</b>'
+                     f'<span>{prof}</span></div>{pastillas}</div>')
+    titulo = f'<div class="secc-titulo">Secciones disponibles ({len(filas)})</div>'
+    return titulo + '<div class="secc-grilla">' + "".join(filas) + "</div>"
+
+
+def _tarjeta_curso(cid: int):
+    """Tarjeta de un curso: resumen siempre visible, avisos a la vista y edición desplegable."""
+    c = datos()["cursos"][cid]
+    with st.container(border=True, key=f"curso_{cid}"):
+        cod = escape(c["codigo"].strip() or "Sin código")
+        crd = f"{float(c['creditos']):g} créditos"
+        nombre = escape(c["nombre"].strip() or "Curso nuevo")
+        st.markdown(f'<span class="curso-cod">{cod}</span><span class="curso-crd">{crd}</span>'
+                    f'<div class="curso-nom">{nombre}</div>', unsafe_allow_html=True)
+
+        # Avisos del OCR y errores: visibles sin abrir la edición
+        for aviso in c["avisos"]:
+            st.warning(aviso, icon=":material/warning:")
+        _, errores = estado.curso_desde_datos(cid)
         for error in errores:
-            st.error(error, icon="❌")
+            st.error(error, icon=":material/error:")
 
-        st.button("🗑️ Quitar curso", key=f"quitar_{cid}", on_click=_quitar, args=(cid,))
-        st.caption(f"Origen: {datos['origen']}")
+        st.markdown(_resumen_secciones(cid), unsafe_allow_html=True)
 
-
-def _tabla_editada(cid: int) -> pd.DataFrame:
-    """Aplica los cambios del editor (guardados por Streamlit) a la tabla inicial."""
-    tabla = st.session_state.cursos[cid]["tabla"].copy()
-    cambios = st.session_state.get(f"tabla_{cid}")
-    if not cambios:
-        return tabla
-    for fila, valores in cambios.get("edited_rows", {}).items():
-        for col, valor in valores.items():
-            tabla.loc[tabla.index[int(fila)], col] = valor
-    borradas = [tabla.index[int(i)] for i in cambios.get("deleted_rows", [])]
-    tabla = tabla.drop(index=borradas)
-    nuevas = [f for f in cambios.get("added_rows", []) if f]
-    if nuevas:
-        tabla = pd.concat([tabla, pd.DataFrame(nuevas, columns=COLUMNAS)], ignore_index=True)
-    return tabla
+        # Un curso a mano empieza abierto (está vacío); uno leído del OCR, cerrado
+        with st.expander("Editar curso", icon=":material/edit:", expanded=c["origen"] == "a mano"):
+            _editor_curso(cid)
 
 
-def curso_desde_editor(cid: int) -> tuple[Curso | None, list[str]]:
-    """Construye el Curso con lo que el usuario dejó en pantalla. (Curso o None, errores)."""
-    datos = st.session_state.cursos[cid]
-    base: Curso = datos["curso"]
-    codigo = st.session_state.get(f"cod_{cid}", base.codigo).strip()
-    nombre = st.session_state.get(f"nom_{cid}", base.nombre).strip()
-    secciones, errores = tabla_a_secciones(_tabla_editada(cid))
-    if not codigo:
-        errores.insert(0, "Falta el código del curso.")
-    if not secciones and not errores:
-        errores.append("El curso no tiene ninguna sección con horario.")
-    if errores:
-        return None, errores
-    return Curso(codigo, nombre, float(st.session_state.get(f"crd_{cid}", base.creditos)),
-                 int(st.session_state.get(f"nv_{cid}", base.nivel)), secciones), []
+def _editor_curso(cid: int):
+    """Campos editables y tabla de revisión de un curso."""
+    c = datos()["cursos"][cid]
+    c1, c2, c3, c4 = st.columns([1.2, 4, 1, 1])
+    # Cada campo toma su valor de los datos propios y los actualiza al cambiar
+    c1.text_input("Código", value=c["codigo"], key=k(f"cod_{cid}"),
+                  on_change=guardar, args=(c, "codigo", k(f"cod_{cid}")))
+    c2.text_input("Nombre del curso", value=c["nombre"], key=k(f"nom_{cid}"),
+                  on_change=guardar, args=(c, "nombre", k(f"nom_{cid}")))
+    c3.number_input("Créditos", value=float(c["creditos"]), min_value=0.0, step=0.5, key=k(f"crd_{cid}"),
+                    on_change=guardar, args=(c, "creditos", k(f"crd_{cid}")))
+    c4.number_input("Nivel", value=int(c["nivel"]), min_value=0, step=1, key=k(f"nv_{cid}"),
+                    on_change=guardar, args=(c, "nivel", k(f"nv_{cid}")))
 
-
-def cursos_listos() -> tuple[list[Curso], list[str]]:
-    """Cursos sin errores para el motor, y nombres de los que tienen errores."""
-    listos, con_error = [], []
-    codigos = set()
-    for cid in st.session_state.cursos:
-        curso, errores = curso_desde_editor(cid)
-        if curso is None:
-            con_error.append(_codigo_actual(cid) or f"curso #{cid}")
-        elif curso.codigo in codigos:
-            con_error.append(f"{curso.codigo} (código repetido)")
-        else:
-            codigos.add(curso.codigo)
-            listos.append(curso)
-    return listos, con_error
+    st.caption("Escribe cada día como `7-10`; si hay dos bloques el mismo día: `7-10, 11-14`. "
+               "Añade filas con el **+** de abajo y bórralas seleccionándolas.")
+    # El editor parte de la tabla base; sus cambios se leen con estado.tabla_actual()
+    st.data_editor(
+        c["tabla_base"],
+        key=estado.clave_tabla(cid),
+        num_rows="dynamic",
+        hide_index=True,
+        width="stretch",
+        column_config={col: st.column_config.TextColumn(col) for col in COLUMNAS}
+        | {"GR": st.column_config.TextColumn("GR", help="Grupo: déjalo vacío si no hay"),
+           "Profesor": st.column_config.TextColumn("Profesor", help="Solo el primer apellido", width="medium")},
+    )
+    st.button("Quitar curso", icon=":material/delete:", key=f"quitar_{cid}", on_click=_quitar, args=(cid,))
+    st.caption(f"Origen: {c['origen']}")
 
 
 def mostrar():
-    st.subheader("1. Tus cursos")
-    st.write("Sube **una captura por curso** del Generador de Horarios, sin ninguna sección marcada.")
+    estilo.titulo_paso(1, "upload", "Tus cursos",
+                       "Sube <b>una captura por curso</b> del Generador de Horarios, sin ninguna sección marcada. "
+                       "Revisa lo que se leyó y corrígelo si hace falta.")
 
-    archivos = st.file_uploader("Añadir curso (captura)", type=["png", "jpg", "jpeg"],
-                                accept_multiple_files=True)
+    with st.container(key="zona_carga"):
+        archivos = st.file_uploader("Arrastra aquí tus capturas (PNG o JPG, una por curso)",
+                                    type=["png", "jpg", "jpeg"], accept_multiple_files=True, key=k("subida"))
+        _, centro, _ = st.columns([1, 1, 1])
+        if centro.button("Cargar ejemplo", icon=":material/auto_awesome:", key="ejemplo", width="stretch",
+                         help="Tres cursos con datos ficticios para probar la app"):
+            _pedir_ejemplo()
     if archivos:
         _procesar_subidas(archivos)
     _mostrar_duplicados()
 
-    if st.button("➕ Añadir curso a mano"):
-        _agregar(Curso("", "", 0.0, 0, []), [], "a mano")
-        st.rerun()
+    izq, der = st.columns([3, 1], vertical_alignment="bottom")
+    n = len(datos()["cursos"])
+    izq.markdown(f'<div class="lista-titulo">Tus cursos ({n})</div>'
+                 '<div class="lista-sub">Revisa lo que se leyó y edita las secciones antes de seguir.</div>',
+                 unsafe_allow_html=True)
+    der.button("Añadir curso a mano", icon=":material/add:", key="a_mano", type="primary", width="stretch",
+               on_click=lambda: estado.agregar_curso(Curso("", "", 0.0, 0, []), [], "a mano"))
 
-    if not st.session_state.cursos:
-        st.info("Todavía no hay cursos. Sube una captura o añade uno a mano.")
+    if not n:
+        st.info("Todavía no hay cursos. Sube una captura, añade uno a mano o carga el ejemplo.")
         return
-    for cid, datos in list(st.session_state.cursos.items()):
-        _editor_curso(cid, datos)
+    # Una tarjeta por fila: así la tabla de edición tiene ancho para todos los días
+    for cid in list(datos()["cursos"]):
+        _tarjeta_curso(cid)

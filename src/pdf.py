@@ -8,8 +8,8 @@ from __future__ import annotations
 from fpdf import FPDF
 
 from .modelos import DIAS_LARGOS, Curso
-from .render import (COLOR_ENCABEZADO, COLOR_INAMOVIBLE, FRANJAS, PALETA, TEXTO_INAMOVIBLE,
-                     leyenda, matriz)
+from .render import (COLOR_BORDE, COLOR_ENCABEZADO, COLOR_INAMOVIBLE, FRANJAS, PALETA, TEXTO_INAMOVIBLE,
+                     leyenda, matriz, tono)
 
 ESTADOS = {"cumple": "Cumple", "parcial": "A medias", "sacrifica": "Sacrifica"}
 
@@ -50,8 +50,9 @@ def _pagina(pdf: FPDF, numero: int, propuesta, cursos: dict[str, Curso], inamovi
     ancho_hora = 20
     ancho_dia = (pdf.w - pdf.l_margin - pdf.r_margin - ancho_hora) / len(DIAS_LARGOS)
     alto = 6.5
-    pdf.set_draw_color(158, 158, 158)
+    pdf.set_draw_color(*_rgb(COLOR_BORDE))
     pdf.set_font("Helvetica", "B", 9)
+    pdf.set_text_color(71, 85, 105)
     pdf.set_fill_color(*_rgb(COLOR_ENCABEZADO))
     pdf.cell(ancho_hora, alto, "HORA", border=1, align="C", fill=True)
     for dia in DIAS_LARGOS:
@@ -61,14 +62,18 @@ def _pagina(pdf: FPDF, numero: int, propuesta, cursos: dict[str, Curso], inamovi
     m = matriz(propuesta.filas, cursos, inamovibles, campos, colores)
     for franja, fila in zip(FRANJAS, m):
         pdf.set_font("Helvetica", "", 9)
-        pdf.cell(ancho_hora, alto, franja, border=1, align="C")
+        pdf.set_text_color(100, 116, 139)
+        pdf.set_fill_color(248, 250, 252)
+        pdf.cell(ancho_hora, alto, franja, border=1, align="C", fill=True)
         for celda in fila:
             if celda.color:
                 pdf.set_fill_color(*_rgb(celda.color))
-            estilo = "I" if celda.texto == TEXTO_INAMOVIBLE else ""
+                pdf.set_text_color(*_rgb(tono(celda.color)))   # mismo texto que en pantalla
+            estilo = "B" if celda.texto == TEXTO_INAMOVIBLE else ""
             texto = _ajustar(pdf, celda.texto, ancho_dia, estilo)  # también fija el tamaño de letra
             pdf.cell(ancho_dia, alto, texto, border=1, align="C", fill=bool(celda.color))
         pdf.ln(alto)
+    pdf.set_text_color(15, 23, 42)
 
     # --- Leyenda ---
     pdf.ln(3)

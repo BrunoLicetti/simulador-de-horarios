@@ -26,6 +26,9 @@ HUECOS_TOLERADOS_REGULAR = 2
 # Umbrales para el resumen de cada propuesta
 UMBRAL_CUMPLE = 0.8   # >= cumple
 UMBRAL_PARCIAL = 0.5  # >= cumple a medias; por debajo, se sacrifica
+# El orden se juzga por horas de hueco castigadas (no por la métrica relativa, que puede
+# decir "cumple" aunque haya huecos): 0 h cumple, 1-3 h a medias, más de 3 h sacrifica.
+ORDEN_MAX_PARCIAL = 3
 MAX_PROPUESTAS = 4
 
 # Nombres internos y visibles de las preferencias
@@ -209,6 +212,7 @@ class Evaluacion:
     detalles: dict[str, str]
     puntaje: float          # 0 a 100
     huecos: int             # horas de hueco totales en la semana
+    castigo_orden: int = 0  # horas de hueco castigadas según el nivel (solo para el resumen)
 
 
 def evaluar(cursos: list[Curso], combinacion: Combinacion, prefs: Preferencias,
@@ -221,6 +225,7 @@ def evaluar(cursos: list[Curso], combinacion: Combinacion, prefs: Preferencias,
     metricas: dict[str, float] = {}
     detalles: dict[str, str] = {}
     huecos = sum(contar_huecos(combinacion).values())
+    castigo = castigo_orden(combinacion, prefs.orden)
 
     if "profesores" in activas:
         con_pref = [(c, f) for c, f in zip(cursos, combinacion) if prefs.profesores_preferidos.get(c.codigo)]
@@ -229,7 +234,6 @@ def evaluar(cursos: list[Curso], combinacion: Combinacion, prefs: Preferencias,
         detalles["profesores"] = f"{len(logrados)} de {len(con_pref)} cursos con profesor preferido"
 
     if "orden" in activas:
-        castigo = castigo_orden(combinacion, prefs.orden)
         metricas["orden"] = 1.0 if peor_castigo == 0 else 1 - castigo / peor_castigo
         detalles["orden"] = "sin huecos" if huecos == 0 else f"{huecos} h de huecos en la semana"
 
@@ -252,7 +256,7 @@ def evaluar(cursos: list[Curso], combinacion: Combinacion, prefs: Preferencias,
     else:
         # Sin preferencias: se premia simplemente tener menos huecos
         puntaje = 100 / (1 + huecos)
-    return Evaluacion(metricas, detalles, round(puntaje, 1), huecos)
+    return Evaluacion(metricas, detalles, round(puntaje, 1), huecos, castigo)
 
 
 # =============================================================================
@@ -273,7 +277,10 @@ class Propuesta:
         """[(estado, preferencia, detalle)]. estado: 'cumple', 'parcial' o 'sacrifica'."""
         filas = []
         for pref, valor in self.evaluacion.metricas.items():
-            if valor >= UMBRAL_CUMPLE:
+            if pref == "orden":
+                horas = self.evaluacion.castigo_orden
+                estado = "cumple" if horas == 0 else "parcial" if horas <= ORDEN_MAX_PARCIAL else "sacrifica"
+            elif valor >= UMBRAL_CUMPLE:
                 estado = "cumple"
             elif valor >= UMBRAL_PARCIAL:
                 estado = "parcial"
