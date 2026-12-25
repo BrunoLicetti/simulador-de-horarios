@@ -31,7 +31,7 @@ def _datos_vacios() -> dict:
         "siguiente_id": 1,
         "archivos_leidos": set(),
         "duplicados": [],          # [(Curso, avisos, origen, id del curso ya cargado)]
-        "inamovibles": {"activas": False, "horas": set(), "base": set(), "version": 0},
+        "inamovibles": {"activas": False, "horas": set(), "version": 0},
         "preferencias": {"profesores": {}, "orden": "regular", "virtualidad": "regular",
                          "dia_virtual": 0, "turnos": []},
         "prioridad": [],           # orden arrastrado, p. ej. ["turno", "orden"]

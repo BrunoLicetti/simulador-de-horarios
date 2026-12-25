@@ -69,7 +69,7 @@ def test_ir_y_volver_conserva_todo():
     at = _con_curso()
     _boton(at, "continuar").click().run()          # -> paso 2
     assert _paso(at) == 2
-    _por_etiqueta(at.radio, "¿Quieres configurarlas?").set_value("Configurar horarios inamovibles").run()
+    _boton(at, "bloquear").click().run()          # atajo: 13-14 de lunes a sábado
     _boton(at, "continuar").click().run()          # -> paso 3
     assert _paso(at) == 3
 
@@ -91,7 +91,8 @@ def test_ir_y_volver_conserva_todo():
     assert _paso(at) == 1
     assert _por_etiqueta(at.text_input, "Código").value == "1001"
     _boton(at, "barra_2").click().run()
-    assert _por_etiqueta(at.radio, "¿Quieres configurarlas?").value == "Configurar horarios inamovibles"
+    assert len(at.session_state["datos"]["inamovibles"]["horas"]) == 6
+    assert at.toggle[0].value is True
     _boton(at, "barra_3").click().run()
     assert at.radio[0].value == "Ordenado (sin huecos)"
     assert at.multiselect[0].value == ["Tarde (11-18)"]
@@ -178,3 +179,47 @@ def test_avisos_del_ocr_visibles_sin_abrir_la_tarjeta():
     aviso = next(w for w in at.warning if "se leyó dudoso" in w.value)
     # El aviso no está dentro del desplegable «Editar curso»
     assert aviso not in list(expander.warning)
+
+
+def _ir_al_paso2() -> AppTest:
+    at = _con_curso()
+    _boton(at, "continuar").click().run()
+    assert _paso(at) == 2
+    return at
+
+
+def test_atajo_bloquea_dias_y_horas_elegidos():
+    at = _ir_al_paso2()
+    ina = at.session_state["datos"]["inamovibles"]
+    assert ina["horas"] == set() and not ina["activas"]   # nada bloqueado por defecto
+    _por_etiqueta(at.multiselect, "Días").set_value(["LUNES", "VIERNES"]).run()
+    _por_etiqueta(at.selectbox, "Desde").set_value(18).run()
+    _por_etiqueta(at.selectbox, "Hasta").set_value(21).run()
+    _boton(at, "bloquear").click().run()
+    ina = at.session_state["datos"]["inamovibles"]
+    assert ina["horas"] == {(0, 18), (0, 19), (0, 20), (4, 18), (4, 19), (4, 20)}
+    assert ina["activas"]
+
+
+def test_limpiar_todo():
+    at = _ir_al_paso2()
+    assert _boton(at, "limpiar_btn").disabled
+    _boton(at, "bloquear").click().run()
+    assert not _boton(at, "limpiar_btn").disabled
+    _boton(at, "limpiar_btn").click().run()
+    assert at.session_state["datos"]["inamovibles"]["horas"] == set()
+
+
+def test_apagar_conserva_las_horas_pero_no_las_aplica():
+    at = _ir_al_paso2()
+    _boton(at, "bloquear").click().run()
+    at.toggle[0].set_value(False).run()
+    ina = at.session_state["datos"]["inamovibles"]
+    assert len(ina["horas"]) == 6 and not ina["activas"]
+    assert any("no se aplicarán" in i.value for i in at.info)
+    # Las propuestas no ven las horas apagadas
+    _boton(at, "barra_1").click().run()
+    _boton(at, "barra_2").click().run()
+    assert at.toggle[0].value is False
+    from src.ui import estado
+    assert len(at.session_state["datos"]["inamovibles"]["horas"]) == 6

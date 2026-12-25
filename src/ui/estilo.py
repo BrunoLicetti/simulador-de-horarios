@@ -76,6 +76,12 @@ CSS = """
   .st-key-barra_pasos button { justify-content: center; min-height: 2.5rem; padding: 0; }
   .st-key-barra_pasos button [data-testid="stMarkdownContainer"] { display: none; }
 }
+
+/* --- Paso 2 --- */
+.st-key-atajo, .st-key-barra_grilla { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:1rem;
+  padding:.75rem 1rem; }
+.contador { color:#BE123C; font-weight:700; font-size:.85rem; text-align:right; }
+.st-key-limpiar button { color:#BE123C; border-color:#FECDD3; }
 </style>
 """
 
@@ -102,10 +108,18 @@ def encabezado(on_reiniciar):
             on_reiniciar()
 
 
-def titulo_paso(n: int, icono: str, titulo: str, descripcion: str):
-    """Tarjeta blanca con ícono, «Paso n de 5», título y una frase de ayuda."""
+def titulo_paso(n: int, icono: str, titulo: str, descripcion: str, extra=None):
+    """Tarjeta blanca con ícono, «Paso n de 5», título y una frase de ayuda.
+
+    `extra`: función opcional que dibuja algo a la derecha (p. ej. un interruptor).
+    """
     with st.container(key="titulo_paso"):
-        c_ic, c_tx = st.columns([0.6, 9.4], vertical_alignment="center")
+        if extra:
+            c_ic, c_tx, c_ex = st.columns([0.6, 7.4, 2], vertical_alignment="center")
+            with c_ex:
+                extra()
+        else:
+            c_ic, c_tx = st.columns([0.6, 9.4], vertical_alignment="center")
         c_ic.markdown(f'<div class="icono-cuadro">{icono_html(icono)}</div>', unsafe_allow_html=True)
         c_tx.markdown(f'<div class="tp-etiqueta">Paso {n} de 5</div><div class="tp-titulo">{escape(titulo)}</div>'
                       f'<div class="tp-desc">{descripcion}</div>', unsafe_allow_html=True)
